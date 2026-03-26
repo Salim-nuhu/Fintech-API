@@ -1,0 +1,469 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "description": "A secure digital wallet API built with Go, MongoDB and Clerk authentication.\nThis API allows users to create wallets, deposit funds, withdraw funds,\ntransfer money between users and view their full transaction history.\nAll endpoints are protected with Clerk JWT authentication.\n\n## Authentication\nAll wallet endpoints require a valid Clerk JWT token in the Authorization header.\nFormat: `Bearer \u003cyour_jwt_token\u003e`\n\n## Idempotency\nAll write operations (credit, debit, transfer) require an idempotency_key.\nThis prevents duplicate transactions if a request is retried.\nUse a unique string per transaction e.g. \"credit-ahmed-001\"\n\n## Error Codes\n- 400 Bad Request — missing or invalid fields\n- 401 Unauthorized — missing or invalid JWT token\n- 404 Not Found — wallet does not exist\n- 409 Conflict — wallet already exists\n- 422 Unprocessable Entity — insufficient balance\n- 500 Internal Server Error — server or database error",
+        "title": "Wallet API",
+        "contact": {
+            "name": "Ahmed Salim Nuhu",
+            "email": "ahmedsalimnuhu@gmail.com"
+        },
+        "license": {
+            "name": "MIT",
+            "url": "https://opensource.org/licenses/MIT"
+        },
+        "version": "1.0"
+    },
+    "host": "localhost:8080",
+    "basePath": "/",
+    "paths": {
+        "/wallet/balance": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the current balance and details of the authenticated user's wallet.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Get wallet balance",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BalanceResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid JWT token",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Wallet not found — create one first",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/wallet/create": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates a new wallet for the authenticated Clerk user.\nEach user can only have one wallet.\nThe wallet starts with a balance of 0.\ncreate",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Create a new wallet",
+                "parameters": [
+                    {
+                        "description": "User email address",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreateWalletRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WalletResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid email",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid JWT token",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Wallet already exists for this user",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/wallet/credit": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Adds money to the authenticated user's wallet.\nRequires a unique idempotency_key to prevent duplicate deposits.\nSending the same idempotency_key twice returns the original result without crediting again.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Credit wallet",
+                "parameters": [
+                    {
+                        "description": "Amount and idempotency key",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreditDebitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreditDebitResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid amount or missing idempotency key",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid JWT token",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Wallet not found",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/wallet/debit": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Deducts money from the authenticated user's wallet.\nThe operation is atomic — if the balance is insufficient the wallet is not touched.\nRequires a unique idempotency_key to prevent duplicate withdrawals.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Debit wallet",
+                "parameters": [
+                    {
+                        "description": "Amount and idempotency key",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreditDebitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CreditDebitResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid amount or missing idempotency key",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid JWT token",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Insufficient balance",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/wallet/transactions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns all transactions for the authenticated user in reverse chronological order.\nEach transaction includes the type (credit/debit/transfer), amount,\nbalance before and after, counterparty ID for transfers, and timestamp.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Get transaction history",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TransactionListResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid JWT token",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Database error",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/wallet/transfer": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Atomically transfers money from the authenticated user to another wallet",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "wallet"
+                ],
+                "summary": "Transfer funds",
+                "parameters": [
+                    {
+                        "description": "Transfer request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TransferRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "definitions": {
+        "handlers.BalanceResponse": {
+            "type": "object",
+            "properties": {
+                "balance": {
+                    "type": "number",
+                    "example": 800
+                },
+                "clerk_user_id": {
+                    "type": "string",
+                    "example": "user_3B71YsFoPppGgAI0oIcXTo9KfCc"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "ahmedsalimnuhu@gmail.com"
+                }
+            }
+        },
+        "handlers.CreateWalletRequest": {
+            "type": "object",
+            "required": [
+                "email"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "ahmedsalimnuhu@gmail.com"
+                }
+            }
+        },
+        "handlers.CreditDebitRequest": {
+            "type": "object",
+            "required": [
+                "amount",
+                "idempotency_key"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "number",
+                    "example": 500
+                },
+                "idempotency_key": {
+                    "type": "string",
+                    "example": "credit-ahmed-001"
+                }
+            }
+        },
+        "handlers.CreditDebitResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number",
+                    "example": 500
+                },
+                "balance_after": {
+                    "type": "number",
+                    "example": 800
+                },
+                "balance_before": {
+                    "type": "number",
+                    "example": 300
+                },
+                "message": {
+                    "type": "string",
+                    "example": "wallet credited successfully"
+                },
+                "transaction_id": {
+                    "type": "string",
+                    "example": "64f1a2b3c4d5e6f7a8b9c0d1"
+                }
+            }
+        },
+        "handlers.ErrorResponse": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string",
+                    "example": "mongo: no documents in result"
+                },
+                "error": {
+                    "type": "string",
+                    "example": "wallet not found"
+                }
+            }
+        },
+        "handlers.TransactionListResponse": {
+            "type": "object",
+            "properties": {
+                "clerk_user_id": {
+                    "type": "string",
+                    "example": "user_3B71YsFoPppGgAI0oIcXTo9KfCc"
+                },
+                "count": {
+                    "type": "integer",
+                    "example": 3
+                },
+                "transactions": {
+                    "type": "array",
+                    "items": {}
+                }
+            }
+        },
+        "handlers.TransferRequest": {
+            "type": "object",
+            "required": [
+                "amount",
+                "idempotency_key",
+                "receiver_clerk_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "number",
+                    "example": 200
+                },
+                "idempotency_key": {
+                    "type": "string",
+                    "example": "transfer-ahmed-001"
+                },
+                "receiver_clerk_id": {
+                    "type": "string",
+                    "example": "user_3BRNSUnT7jyYRCFJNCepjOXwvMN"
+                }
+            }
+        },
+        "handlers.WalletResponse": {
+            "type": "object",
+            "properties": {
+                "balance": {
+                    "type": "number",
+                    "example": 800
+                },
+                "clerk_user_id": {
+                    "type": "string",
+                    "example": "user_3B71YsFoPppGgAI0oIcXTo9KfCc"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "ahmedsalimnuhu@gmail.com"
+                }
+            }
+        }
+    },
+    "securityDefinitions": {
+        "BearerAuth": {
+            "description": "Enter your Clerk JWT token as: Bearer eyJhbGci...",
+            "type": "apiKey",
+            "name": "Authorization",
+            "in": "header"
+        }
+    }
+}

@@ -1,0 +1,345 @@
+basePath: /
+definitions:
+  handlers.BalanceResponse:
+    properties:
+      balance:
+        example: 800
+        type: number
+      clerk_user_id:
+        example: user_3B71YsFoPppGgAI0oIcXTo9KfCc
+        type: string
+      email:
+        example: ahmedsalimnuhu@gmail.com
+        type: string
+    type: object
+  handlers.CreateWalletRequest:
+    properties:
+      email:
+        example: ahmedsalimnuhu@gmail.com
+        type: string
+    required:
+    - email
+    type: object
+  handlers.CreditDebitRequest:
+    properties:
+      amount:
+        example: 500
+        type: number
+      idempotency_key:
+        example: credit-ahmed-001
+        type: string
+    required:
+    - amount
+    - idempotency_key
+    type: object
+  handlers.CreditDebitResponse:
+    properties:
+      amount:
+        example: 500
+        type: number
+      balance_after:
+        example: 800
+        type: number
+      balance_before:
+        example: 300
+        type: number
+      message:
+        example: wallet credited successfully
+        type: string
+      transaction_id:
+        example: 64f1a2b3c4d5e6f7a8b9c0d1
+        type: string
+    type: object
+  handlers.ErrorResponse:
+    properties:
+      detail:
+        example: 'mongo: no documents in result'
+        type: string
+      error:
+        example: wallet not found
+        type: string
+    type: object
+  handlers.TransactionListResponse:
+    properties:
+      clerk_user_id:
+        example: user_3B71YsFoPppGgAI0oIcXTo9KfCc
+        type: string
+      count:
+        example: 3
+        type: integer
+      transactions:
+        items: {}
+        type: array
+    type: object
+  handlers.TransferRequest:
+    properties:
+      amount:
+        example: 200
+        type: number
+      idempotency_key:
+        example: transfer-ahmed-001
+        type: string
+      receiver_clerk_id:
+        example: user_3BRNSUnT7jyYRCFJNCepjOXwvMN
+        type: string
+    required:
+    - amount
+    - idempotency_key
+    - receiver_clerk_id
+    type: object
+  handlers.WalletResponse:
+    properties:
+      balance:
+        example: 800
+        type: number
+      clerk_user_id:
+        example: user_3B71YsFoPppGgAI0oIcXTo9KfCc
+        type: string
+      email:
+        example: ahmedsalimnuhu@gmail.com
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact:
+    email: ahmedsalimnuhu@gmail.com
+    name: Ahmed Salim Nuhu
+  description: |-
+    A secure digital wallet API built with Go, MongoDB and Clerk authentication.
+    This API allows users to create wallets, deposit funds, withdraw funds,
+    transfer money between users and view their full transaction history.
+    All endpoints are protected with Clerk JWT authentication.
+
+    ## Authentication
+    All wallet endpoints require a valid Clerk JWT token in the Authorization header.
+    Format: `Bearer <your_jwt_token>`
+
+    ## Idempotency
+    All write operations (credit, debit, transfer) require an idempotency_key.
+    This prevents duplicate transactions if a request is retried.
+    Use a unique string per transaction e.g. "credit-ahmed-001"
+
+    ## Error Codes
+    - 400 Bad Request — missing or invalid fields
+    - 401 Unauthorized — missing or invalid JWT token
+    - 404 Not Found — wallet does not exist
+    - 409 Conflict — wallet already exists
+    - 422 Unprocessable Entity — insufficient balance
+    - 500 Internal Server Error — server or database error
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  title: Wallet API
+  version: "1.0"
+paths:
+  /wallet/balance:
+    get:
+      description: Returns the current balance and details of the authenticated user's
+        wallet.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.BalanceResponse'
+        "401":
+          description: Missing or invalid JWT token
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Wallet not found — create one first
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get wallet balance
+      tags:
+      - wallet
+  /wallet/create:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Creates a new wallet for the authenticated Clerk user.
+        Each user can only have one wallet.
+        The wallet starts with a balance of 0.
+        create
+      parameters:
+      - description: User email address
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateWalletRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handlers.WalletResponse'
+        "400":
+          description: Invalid email
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Missing or invalid JWT token
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "409":
+          description: Wallet already exists for this user
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a new wallet
+      tags:
+      - wallet
+  /wallet/credit:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Adds money to the authenticated user's wallet.
+        Requires a unique idempotency_key to prevent duplicate deposits.
+        Sending the same idempotency_key twice returns the original result without crediting again.
+      parameters:
+      - description: Amount and idempotency key
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreditDebitRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.CreditDebitResponse'
+        "400":
+          description: Invalid amount or missing idempotency key
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Missing or invalid JWT token
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "404":
+          description: Wallet not found
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Credit wallet
+      tags:
+      - wallet
+  /wallet/debit:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Deducts money from the authenticated user's wallet.
+        The operation is atomic — if the balance is insufficient the wallet is not touched.
+        Requires a unique idempotency_key to prevent duplicate withdrawals.
+      parameters:
+      - description: Amount and idempotency key
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreditDebitRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.CreditDebitResponse'
+        "400":
+          description: Invalid amount or missing idempotency key
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "401":
+          description: Missing or invalid JWT token
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "422":
+          description: Insufficient balance
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Debit wallet
+      tags:
+      - wallet
+  /wallet/transactions:
+    get:
+      description: |-
+        Returns all transactions for the authenticated user in reverse chronological order.
+        Each transaction includes the type (credit/debit/transfer), amount,
+        balance before and after, counterparty ID for transfers, and timestamp.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handlers.TransactionListResponse'
+        "401":
+          description: Missing or invalid JWT token
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+        "500":
+          description: Database error
+          schema:
+            $ref: '#/definitions/handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get transaction history
+      tags:
+      - wallet
+  /wallet/transfer:
+    post:
+      consumes:
+      - application/json
+      description: Atomically transfers money from the authenticated user to another
+        wallet
+      parameters:
+      - description: Transfer request
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.TransferRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "422":
+          description: Unprocessable Entity
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Transfer funds
+      tags:
+      - wallet
+securityDefinitions:
+  BearerAuth:
+    description: 'Enter your Clerk JWT token as: Bearer eyJhbGci...'
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"
