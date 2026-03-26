@@ -484,7 +484,6 @@ var SwaggerInfo = &swag.Spec{
 	Description:      "A secure digital wallet API built with Go, MongoDB and Clerk authentication.\nThis API allows users to create wallets, deposit funds, withdraw funds,\ntransfer money between users and view their full transaction history.\nAll endpoints are protected with Clerk JWT authentication.\n\n## Authentication\nAll wallet endpoints require a valid Clerk JWT token in the Authorization header.\nFormat: `Bearer <your_jwt_token>`\n\n## Idempotency\nAll write operations (credit, debit, transfer) require an idempotency_key.\nThis prevents duplicate transactions if a request is retried.\nUse a unique string per transaction e.g. \"credit-ahmed-001\"\n\n## Error Codes\n- 400 Bad Request — missing or invalid fields\n- 401 Unauthorized — missing or invalid JWT token\n- 404 Not Found — wallet does not exist\n- 409 Conflict — wallet already exists\n- 422 Unprocessable Entity — insufficient balance\n- 500 Internal Server Error — server or database error",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
-	
 }
 
 func init() {
