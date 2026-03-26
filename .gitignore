@@ -1,0 +1,31 @@
+# Environment variables — never commit this
+.env
+
+# Go build outputs
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+dist/
+
+# Go test cache
+*.test
+*.out
+
+# Go module cache
+vendor/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Swagger generated files — optional, can regenerate with swag init
+# docs/
