@@ -1,17 +1,23 @@
 package routes
 
 import (
+	"log"
 	"time"
+
+	"salim/internal/handlers"
+	"salim/internal/middleware"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
-	"salim/internal/handlers"
-	"salim/internal/middleware"
 )
 
 func Setup(walletH *handlers.WalletHandler, clerkSecretKey string) *gin.Engine {
+	if clerkSecretKey == "" {
+		log.Fatal("CLERK_SECRET_KEY is empty")
+	}
+	log.Printf("Setup: Initializing with Clerk Secret Key starting with: %s...", clerkSecretKey[:8])
 	r := gin.Default()
 
 	r.Use(cors.New(cors.Config{
@@ -35,11 +41,11 @@ func Setup(walletH *handlers.WalletHandler, clerkSecretKey string) *gin.Engine {
 	wallet := r.Group("/wallet")
 	wallet.Use(middleware.ClerkAuth(clerkSecretKey))
 	{
-		wallet.POST("/create",      walletH.CreateWallet)
-		wallet.GET("/balance",      walletH.GetBalance)
-		wallet.POST("/credit",      walletH.Credit)
-		wallet.POST("/debit",       walletH.Debit)
-		wallet.POST("/transfer",    walletH.Transfer)
+		wallet.POST("/create", walletH.CreateWallet)
+		wallet.GET("/balance", walletH.GetBalance)
+		wallet.POST("/credit", walletH.Credit)
+		wallet.POST("/debit", walletH.Debit)
+		wallet.POST("/transfer", walletH.Transfer)
 		wallet.GET("/transactions", walletH.GetTransactions)
 	}
 

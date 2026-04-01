@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
@@ -26,6 +27,7 @@ func ClerkAuth(secretKey string) gin.HandlerFunc {
 			Token: tokenStr,
 		})
 		if err != nil {
+			log.Printf("ClerkAuth: JWT verification failed: %v", err)
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"error":  "invalid or expired token",
 				"detail": err.Error(),
