@@ -51,11 +51,11 @@ func (h *WalletHandler) CreateWallet(c *gin.Context) {
 
 	var body CreateWalletRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "valid email is required"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "valid email and role are required"})
 		return
 	}
 
-	wallet, err := h.walletRepo.CreateWallet(c.Request.Context(), userID, body.Email)
+	wallet, err := h.walletRepo.CreateWallet(c.Request.Context(), userID, body.Email, body.Role)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not create wallet"})
 		return
@@ -66,6 +66,7 @@ func (h *WalletHandler) CreateWallet(c *gin.Context) {
 		"clerk_user_id": wallet.ClerkUserID,
 		"email":         wallet.Email,
 		"balance":       wallet.Balance,
+		"role":          wallet.Role,
 	})
 }
 
@@ -91,10 +92,12 @@ func (h *WalletHandler) GetBalance(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"clerk_user_id": wallet.ClerkUserID,
-		"balance":       wallet.Balance,
-		"email":         wallet.Email,
-	})
+    "clerk_user_id":  wallet.ClerkUserID,
+    "balance":        wallet.Balance,
+    "email":          wallet.Email,
+    "role":           wallet.Role,
+    "account_number": wallet.AccountNumber,
+})
 }
 
 // Credit godoc
@@ -160,12 +163,14 @@ func (h *WalletHandler) Credit(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+		c.JSON(http.StatusOK, gin.H{
 		"message":        "wallet credited successfully",
 		"amount":         body.Amount,
 		"balance_before": balanceBefore,
 		"balance_after":  updated.Balance,
 		"transaction_id": tx.ID,
+		"role":           wallet.Role,
+		"account_number": wallet.AccountNumber,
 	})
 }
 
@@ -240,12 +245,13 @@ func (h *WalletHandler) Debit(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+		c.JSON(http.StatusOK, gin.H{
 		"message":        "wallet debited successfully",
 		"amount":         body.Amount,
 		"balance_before": balanceBefore,
 		"balance_after":  updated.Balance,
 		"transaction_id": tx.ID,
+		"account_number": wallet.AccountNumber,
 	})
 }
 
@@ -270,7 +276,14 @@ func (h *WalletHandler) Transfer(c *gin.Context) {
 		return
 	}
 
-	if senderID == body.ReceiverClerkID {
+	// Resolve receiver account number to clerk ID
+	receiverWallet, err := h.walletRepo.GetByAccountNumber(c.Request.Context(), body.ReceiverAccount)
+	if err != nil || receiverWallet == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "account number not found"})
+		return
+	}
+
+	if senderID == receiverWallet.ClerkUserID {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot transfer to yourself"})
 		return
 	}
@@ -293,20 +306,11 @@ func (h *WalletHandler) Transfer(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "sender wallet not found"})
 		return
 	}
-	senderBalanceBefore := senderWallet.Balance
-
-	receiverWallet, err := h.walletRepo.GetByClerkID(c.Request.Context(), body.ReceiverClerkID)
-	if err != nil || receiverWallet == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "receiver wallet not found"})
-		return
-	}
+	senderBalanceBefore  := senderWallet.Balance
 	receiverBalanceBefore := receiverWallet.Balance
 
 	updatedSender, updatedReceiver, err := h.walletRepo.Transfer(
-		c.Request.Context(),
-		senderID,
-		body.ReceiverClerkID,
-		body.Amount,
+		c.Request.Context(), senderID, receiverWallet.ClerkUserID, body.Amount,
 	)
 	if err != nil {
 		if err.Error() == "insufficient balance" {
@@ -327,16 +331,13 @@ func (h *WalletHandler) Transfer(c *gin.Context) {
 		Amount:         body.Amount,
 		BalanceBefore:  senderBalanceBefore,
 		BalanceAfter:   updatedSender.Balance,
-		CounterpartyID: body.ReceiverClerkID,
+		CounterpartyID: receiverWallet.ClerkUserID,
 		IdempotencyKey: body.IdempotencyKey,
 	}
-	if err := h.txRepo.SaveTransaction(c.Request.Context(), senderTx); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save transaction", "detail": err.Error()})
-		return
-	}
+	h.txRepo.SaveTransaction(c.Request.Context(), senderTx)
 
 	receiverTx := &models.Transaction{
-		ClerkUserID:    body.ReceiverClerkID,
+		ClerkUserID:    receiverWallet.ClerkUserID,
 		Type:           models.TransactionCredit,
 		Amount:         body.Amount,
 		BalanceBefore:  receiverBalanceBefore,
@@ -344,10 +345,7 @@ func (h *WalletHandler) Transfer(c *gin.Context) {
 		CounterpartyID: senderID,
 		IdempotencyKey: body.IdempotencyKey + "_receiver",
 	}
-	if err := h.txRepo.SaveTransaction(c.Request.Context(), receiverTx); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save receiver transaction", "detail": err.Error()})
-		return
-	}
+	h.txRepo.SaveTransaction(c.Request.Context(), receiverTx)
 
 	c.JSON(http.StatusOK, gin.H{
 		"message":                 "transfer successful",
@@ -356,6 +354,7 @@ func (h *WalletHandler) Transfer(c *gin.Context) {
 		"sender_balance_after":    updatedSender.Balance,
 		"receiver_balance_before": receiverBalanceBefore,
 		"receiver_balance_after":  updatedReceiver.Balance,
+		"receiver_account":        body.ReceiverAccount,
 	})
 }
 
@@ -392,4 +391,185 @@ func (h *WalletHandler) GetTransactions(c *gin.Context) {
 		"count":         len(transactions),
 		"transactions":  transactions,
 	})
+}
+
+// MerchantTopUp godoc
+// @Summary      Top up a customer wallet
+// @Description  Merchant transfers funds from their wallet to a customer's wallet
+// @Tags         merchant
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Router       /merchant/topup [post]
+func (h *WalletHandler) MerchantTopUp(c *gin.Context) {
+	merchantID := c.GetString("clerk_user_id")
+
+	var body struct {
+		CustomerAccount string  `json:"customer_account"  binding:"required"`
+		Amount          float64 `json:"amount"            binding:"required,gt=0"`
+		IdempotencyKey  string  `json:"idempotency_key"   binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Resolve account number to wallet
+	customer, err := h.walletRepo.GetByAccountNumber(c.Request.Context(), body.CustomerAccount)
+	if err != nil || customer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "customer account number not found"})
+		return
+	}
+
+	existing, err := h.txRepo.IsIdempotencyKeySeen(c.Request.Context(), body.IdempotencyKey)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "idempotency check failed"})
+		return
+	}
+	if existing != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "duplicate request — returning cached result"})
+		return
+	}
+
+	merchant, err := h.walletRepo.GetByClerkID(c.Request.Context(), merchantID)
+	if err != nil || merchant == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "merchant wallet not found"})
+		return
+	}
+	merchantBalanceBefore := merchant.Balance
+	customerBalanceBefore := customer.Balance
+
+	updatedMerchant, updatedCustomer, err := h.walletRepo.Transfer(
+		c.Request.Context(), merchantID, customer.ClerkUserID, body.Amount,
+	)
+	if err != nil {
+		if err.Error() == "insufficient balance" {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"error":           "insufficient merchant float",
+				"current_balance": merchantBalanceBefore,
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	merchantTx := &models.Transaction{
+		ClerkUserID:    merchantID,
+		Type:           models.TransactionTransfer,
+		Amount:         body.Amount,
+		BalanceBefore:  merchantBalanceBefore,
+		BalanceAfter:   updatedMerchant.Balance,
+		CounterpartyID: customer.ClerkUserID,
+		IdempotencyKey: body.IdempotencyKey,
+	}
+	h.txRepo.SaveTransaction(c.Request.Context(), merchantTx)
+
+	customerTx := &models.Transaction{
+		ClerkUserID:    customer.ClerkUserID,
+		Type:           models.TransactionCredit,
+		Amount:         body.Amount,
+		BalanceBefore:  customerBalanceBefore,
+		BalanceAfter:   updatedCustomer.Balance,
+		CounterpartyID: merchantID,
+		IdempotencyKey: body.IdempotencyKey + "_customer",
+	}
+	h.txRepo.SaveTransaction(c.Request.Context(), customerTx)
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":                "customer topped up successfully",
+		"customer_account":       body.CustomerAccount,
+		"amount":                 body.Amount,
+		"customer_balance_after": updatedCustomer.Balance,
+		"merchant_float_after":   updatedMerchant.Balance,
+	})
+}
+
+// AdminCredit godoc
+// @Summary      Credit any wallet
+// @Description  Admin credits any wallet with any amount — unlimited
+// @Tags         admin
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Router       /admin/credit [post]
+func (h *WalletHandler) AdminCredit(c *gin.Context) {
+	var body struct {
+		TargetClerkID  string  `json:"target_clerk_id"  binding:"required"`
+		Amount         float64 `json:"amount"           binding:"required,gt=0"`
+		IdempotencyKey string  `json:"idempotency_key"  binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	target, err := h.walletRepo.GetByClerkID(c.Request.Context(), body.TargetClerkID)
+	if err != nil || target == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "target wallet not found"})
+		return
+	}
+	balanceBefore := target.Balance
+
+	updated, err := h.walletRepo.Credit(c.Request.Context(), body.TargetClerkID, body.Amount)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "credit failed"})
+		return
+	}
+
+	tx := &models.Transaction{
+		ClerkUserID:    body.TargetClerkID,
+		Type:           models.TransactionCredit,
+		Amount:         body.Amount,
+		BalanceBefore:  balanceBefore,
+		BalanceAfter:   updated.Balance,
+		IdempotencyKey: body.IdempotencyKey,
+	}
+	h.txRepo.SaveTransaction(c.Request.Context(), tx)
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":       "wallet credited successfully",
+		"target_id":     body.TargetClerkID,
+		"amount":        body.Amount,
+		"balance_after": updated.Balance,
+	})
+}
+
+// AdminGetAllWallets godoc
+// @Summary      Get all wallets
+// @Description  Admin views all wallets in the system
+// @Tags         admin
+// @Produce      json
+// @Security     BearerAuth
+// @Router       /admin/wallets [get]
+func (h *WalletHandler) AdminGetAllWallets(c *gin.Context) {
+	wallets, err := h.walletRepo.GetAllWallets(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not fetch wallets"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"count":   len(wallets),
+		"wallets": wallets,
+	})
+}
+
+// LookupAccount godoc
+// @Summary      Look up account by number
+// @Description  Returns the email and account number for a given account number
+// @Tags         wallet
+// @Router       /wallet/lookup/{account} [get]
+func (h *WalletHandler) LookupAccount(c *gin.Context) {
+    accountNumber := c.Param("account")
+    wallet, err := h.walletRepo.GetByAccountNumber(c.Request.Context(), accountNumber)
+    if err != nil || wallet == nil {
+        c.JSON(http.StatusNotFound, gin.H{"error": "account not found"})
+        return
+    }
+    c.JSON(http.StatusOK, gin.H{
+        "account_number": wallet.AccountNumber,
+        "email":          wallet.Email,
+        "role":           wallet.Role,
+        "clerk_user_id":  wallet.ClerkUserID,
+    })
 }

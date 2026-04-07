@@ -71,12 +71,11 @@ func main() {
 	db := client.Database(cfg.MongoDB)
 
 	// Wire the dependency chain
-	walletRepo := repository.NewWalletRepo(db)
-	txRepo     := repository.NewTransactionRepo(db)
+walletRepo := repository.NewWalletRepo(db)
+txRepo     := repository.NewTransactionRepo(db)
+walletH    := handlers.NewWalletHandler(walletRepo, txRepo)
 
-	walletH := handlers.NewWalletHandler(walletRepo, txRepo)
-
-	r := routes.Setup(walletH, cfg.ClerkSecretKey)
+r := routes.Setup(walletH, walletRepo, cfg.ClerkSecretKey)
 	log.Println("Server starting on port", cfg.Port)
 	r.Run(":" + cfg.Port)
 }
